@@ -2,6 +2,8 @@
 attribute contract the card consumes. Synchronous; run in an executor."""
 from __future__ import annotations
 
+import base64
+import binascii
 import hashlib
 import base64
 import io
@@ -28,6 +30,7 @@ from .map_parsers import (
     dreame_extract_object_name,
     has_ijai_grid,
     has_json_grid,
+    ijai_decrypt_try_variants,
     ijai_hex_key_first,
     ijai_unpack_any_key,
     make_parser,
@@ -166,7 +169,8 @@ class MapFetcher:
     """Owns the map parser; pulls the active map and builds the contract."""
 
     def __init__(self, cloud: XiaomiCloud, *, server: str, user_id: str,
-                 device_id: str, model: str, mac: str, wifi_sn: str, parser_brand: str):
+                 device_id: str, model: str, mac: str, wifi_sn: str, parser_brand: str,
+                 encrypted: bool = True):
         self._cloud = cloud
         self._server = server
         self._user_id = str(user_id)
@@ -175,6 +179,11 @@ class MapFetcher:
         self._mac = mac
         self._wifi_sn = wifi_sn
         self._brand = parser_brand
+        # False only when the device's own live map-encrypt toggle (siid 7/piid
+        # 55, MapCapability.map_encrypt) says maps aren't AES-encrypted. Running
+        # an unencrypted ijai blob through the AES step anyway is what produces
+        # a 100%-reproducible "Padding is incorrect" — see map_coordinator._build.
+        self._encrypted = encrypted
         self._parser = make_parser(
             self._brand, model, ColorsPalette(), Sizes(), _DRAWABLES, ImageConfig(), []
         )
@@ -251,6 +260,7 @@ class MapFetcher:
         *string*, not bytes, same contract as the upstream decrypt() this
         replaces (parser.parse() only accepts str or dict).
         Raw zlib Protobuf is accepted only for explicitly verified models.
+        ijai: encryption-toggle-aware — see encrypted param on __init__.
         All other paths go through parser.unpack_map normally.
         """
         if self._model in _RAW_ZLIB_MODELS and raw.startswith(b"\x78\x9c"):
@@ -266,16 +276,40 @@ class MapFetcher:
         if self._brand == "xiaomi":
             from .xiaomi_json_decrypt import decrypt_xiaomi_json_map
             return decrypt_xiaomi_json_map(raw, self._model, self._device_id)
-        if self._brand == "ijai":
-            # Upstream picks hex vs text key by a model list that misses some
-            # aliases. Let the parser try its own choice first, then the other type.
+        if self._brand == "ijai" and not self._encrypted:
+            # Same base64-tolerant handling as vacuum_map_parser_ijai's decrypt(),
+            # minus the AES step: the device told us this blob was never
+            # AES-encrypted, only zlib-compressed.
             try:
-                unpacked = self._parser.unpack_map(raw, **self._unpack_kw)
-                self.last_key_type = "hex" if ijai_hex_key_first(self._model) else "text"
+                raw = base64.b64decode(raw, validate=True)
+            except binascii.Error:
+                pass
+            return zlib.decompress(raw)
+        if self._brand == "ijai" and self._encrypted:
+            # Don't trust vacuum_map_parser_ijai's hardcoded hex/non-hex model
+            # whitelist blindly — try both key-type derivations and use
+            # whichever actually produces a valid zlib stream. See
+            # map_parsers.ijai_decrypt_try_variants for why.
+            try:
+                unpacked = ijai_decrypt_try_variants(
+                    raw,
+                    wifi_sn=self._wifi_sn,
+                    owner_id=self._user_id,
+                    device_id=self._device_id,
+                    model=self._model,
+                    device_mac=self._mac,
+                )
+                self.last_key_type = "variant"
                 return unpacked
-            except (ValueError, zlib.error):
-                unpacked, self.last_key_type = ijai_unpack_any_key(raw, **self._unpack_kw)
-                return unpacked
+            except Exception:
+                # Preserve upstream fallback for aliases/models not covered by variants.
+                try:
+                    unpacked = self._parser.unpack_map(raw, **self._unpack_kw)
+                    self.last_key_type = "hex" if ijai_hex_key_first(self._model) else "text"
+                    return unpacked
+                except (ValueError, zlib.error):
+                    unpacked, self.last_key_type = ijai_unpack_any_key(raw, **self._unpack_kw)
+                    return unpacked
         if self._brand == "viomi" and raw.startswith(b"\x1f\x8b"):
             # Some viomi profiles (confirmed on v22) upload a gzip-wrapped blob
             # instead of the raw zlib stream ViomiMapDataParser.unpack_map()

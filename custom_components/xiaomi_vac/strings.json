@@ -262,6 +262,34 @@
       },
       "voice_pack": {
         "name": "Voice pack"
+      },
+      "main_brush_hours": {
+        "name": "Main brush hours remaining"
+      },
+      "side_brush_hours": {
+        "name": "Side brush hours remaining"
+      },
+      "filter_hours": {
+        "name": "Filter hours remaining"
+      },
+      "mop_hours": {
+        "name": "Mop hours remaining"
+      },
+      "cloth_state": {
+        "name": "Mop cloth",
+        "state": {
+          "none": "Not attached",
+          "exist": "Attached"
+        }
+      },
+      "last_clean_time": {
+        "name": "Last clean duration"
+      },
+      "last_clean_area": {
+        "name": "Last clean area"
+      },
+      "last_clean_start": {
+        "name": "Last clean started"
       }
     },
     "select": {

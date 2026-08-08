@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime, timezone
 
 from homeassistant.components.sensor import (
     SensorDeviceClass,
@@ -10,7 +11,7 @@ from homeassistant.components.sensor import (
     SensorEntityDescription,
     SensorStateClass,
 )
-from homeassistant.const import PERCENTAGE, EntityCategory, UnitOfTime
+from homeassistant.const import PERCENTAGE, EntityCategory, UnitOfArea, UnitOfTime
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
@@ -30,7 +31,7 @@ DOOR_STATES = {0: "none", 1: "dust_box", 2: "water_box", 3: "two_in_one"}
 
 @dataclass(frozen=True, kw_only=True)
 class XiaomiSensorDescription(SensorEntityDescription):
-    value_fn: Callable[[VacuumStatus], int | str | None]
+    value_fn: Callable[[VacuumStatus], int | str | datetime | None]
     # Returns True when the profile actually exposes this sensor's data source.
     # None means always include (no capability gate).
     supported_fn: Callable[[ModelProfile], bool] | None = None
@@ -49,9 +50,8 @@ def _has_door_state(profile: ModelProfile) -> bool:
     )
 
 
-# Canonical sensor catalogue.  Clean area/time still have no populating
-# coordinator support and stay omitted; consumable-life (2026-08-01) is now
-# wired end to end (device.py polls it, gated the same way below).
+_DOOR_STATE_OPTIONS = ["none", "dust_box", "water_box", "two_in_one"]
+_CLOTH_STATE_OPTIONS = ["none", "exist"]
 _ALL_SENSORS: tuple[XiaomiSensorDescription, ...] = (
     XiaomiSensorDescription(
         key="status", translation_key="status",
@@ -70,14 +70,6 @@ _ALL_SENSORS: tuple[XiaomiSensorDescription, ...] = (
         key="voice_pack", translation_key="voice_pack", icon="mdi:volume-high",
         entity_category=EntityCategory.DIAGNOSTIC, value_fn=lambda s: s.voice_pack_raw,
         supported_fn=lambda p: p.voice is not None and getattr(p.voice, "cur_voice", None) is not None,
-    ),
-    XiaomiSensorDescription(
-        key="door_state", translation_key="door_state", icon="mdi:cube-outline",
-        device_class=SensorDeviceClass.ENUM,
-        options=["none", "dust_box", "water_box", "two_in_one"],
-        entity_category=EntityCategory.DIAGNOSTIC,
-        value_fn=lambda s: DOOR_STATES.get(s.door_state_raw),
-        supported_fn=_has_door_state,
     ),
     XiaomiSensorDescription(
         key="main_brush_life", translation_key="main_brush_life", icon="mdi:broom",
@@ -114,6 +106,49 @@ _ALL_SENSORS: tuple[XiaomiSensorDescription, ...] = (
         native_unit_of_measurement=PERCENTAGE, state_class=SensorStateClass.MEASUREMENT,
         entity_category=EntityCategory.DIAGNOSTIC, value_fn=lambda s: s.detergent_life,
         supported_fn=_has_consumable("detergent_life"),
+    ),
+    XiaomiSensorDescription(
+        key="main_brush_hours", translation_key="main_brush_hours",
+        native_unit_of_measurement=UnitOfTime.HOURS, entity_category=EntityCategory.DIAGNOSTIC,
+        state_class=SensorStateClass.MEASUREMENT, value_fn=lambda s: s.main_brush_hours,
+        supported_fn=lambda p: p.consumables is not None and p.consumables.main_brush_hours is not None,
+    ),
+    XiaomiSensorDescription(
+        key="side_brush_hours", translation_key="side_brush_hours",
+        native_unit_of_measurement=UnitOfTime.HOURS, entity_category=EntityCategory.DIAGNOSTIC,
+        state_class=SensorStateClass.MEASUREMENT, value_fn=lambda s: s.side_brush_hours,
+        supported_fn=lambda p: p.consumables is not None and p.consumables.side_brush_hours is not None,
+    ),
+    XiaomiSensorDescription(
+        key="filter_hours", translation_key="filter_hours",
+        native_unit_of_measurement=UnitOfTime.HOURS, entity_category=EntityCategory.DIAGNOSTIC,
+        state_class=SensorStateClass.MEASUREMENT, value_fn=lambda s: s.filter_hours,
+        supported_fn=lambda p: p.consumables is not None and p.consumables.hypa_hours is not None,
+    ),
+    XiaomiSensorDescription(
+        key="mop_hours", translation_key="mop_hours",
+        native_unit_of_measurement=UnitOfTime.HOURS, entity_category=EntityCategory.DIAGNOSTIC,
+        state_class=SensorStateClass.MEASUREMENT, value_fn=lambda s: s.mop_hours,
+        supported_fn=lambda p: p.consumables is not None and p.consumables.mop_hours is not None,
+    ),
+    XiaomiSensorDescription(
+        key="door_state", translation_key="door_state", icon="mdi:cube-outline",
+        device_class=SensorDeviceClass.ENUM,
+        options=_DOOR_STATE_OPTIONS,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda s: DOOR_STATES.get(s.door_state_raw),
+        supported_fn=_has_door_state,
+    ),
+    XiaomiSensorDescription(
+        key="cloth_state", translation_key="cloth_state",
+        device_class=SensorDeviceClass.ENUM, options=_CLOTH_STATE_OPTIONS,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda s: (
+            _CLOTH_STATE_OPTIONS[s.cloth_state]
+            if s.cloth_state is not None and 0 <= s.cloth_state < len(_CLOTH_STATE_OPTIONS)
+            else None
+        ),
+        supported_fn=lambda p: p.consumables is not None and p.consumables.cloth_state is not None,
     ),
     XiaomiSensorDescription(
         key="drying_progress", translation_key="drying_progress", icon="mdi:progress-clock",
@@ -154,6 +189,39 @@ _ALL_SENSORS: tuple[XiaomiSensorDescription, ...] = (
         }.get(s.water_tank_status, "unknown"),
         supported_fn=lambda p: p.base_station is not None and p.base_station.water_tank_status is not None,
     ),
+    XiaomiSensorDescription(
+        key="clean_time", translation_key="clean_time",
+        native_unit_of_measurement=UnitOfTime.MINUTES, state_class=SensorStateClass.MEASUREMENT,
+        value_fn=lambda s: s.clean_time,
+        supported_fn=lambda p: p.clean_history is not None and p.clean_history.live_clean_time is not None,
+    ),
+    XiaomiSensorDescription(
+        key="clean_area", translation_key="clean_area",
+        native_unit_of_measurement=UnitOfArea.SQUARE_METERS, state_class=SensorStateClass.MEASUREMENT,
+        value_fn=lambda s: s.clean_area,
+        supported_fn=lambda p: p.clean_history is not None and p.clean_history.live_clean_area is not None,
+    ),
+    XiaomiSensorDescription(
+        key="last_clean_time", translation_key="last_clean_time",
+        native_unit_of_measurement=UnitOfTime.SECONDS, state_class=SensorStateClass.MEASUREMENT,
+        entity_category=EntityCategory.DIAGNOSTIC, value_fn=lambda s: s.last_clean_time,
+        supported_fn=lambda p: p.clean_history is not None and p.clean_history.use_time is not None,
+    ),
+    XiaomiSensorDescription(
+        key="last_clean_area", translation_key="last_clean_area",
+        native_unit_of_measurement=UnitOfArea.SQUARE_METERS,
+        entity_category=EntityCategory.DIAGNOSTIC, value_fn=lambda s: s.last_clean_area,
+        supported_fn=lambda p: p.clean_history is not None and p.clean_history.clean_area is not None,
+    ),
+    XiaomiSensorDescription(
+        key="last_clean_start", translation_key="last_clean_start",
+        device_class=SensorDeviceClass.TIMESTAMP, entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda s: (
+            datetime.fromtimestamp(s.last_clean_start, tz=timezone.utc)
+            if s.last_clean_start else None
+        ),
+        supported_fn=lambda p: p.clean_history is not None and p.clean_history.start_time is not None,
+    ),
 )
 
 
@@ -189,5 +257,5 @@ class XiaomiVacuumSensor(CoordinatorEntity[XiaomiVacuumCoordinator], SensorEntit
         self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, base)})
 
     @property
-    def native_value(self) -> int | str | None:
+    def native_value(self) -> int | str | datetime | None:
         return self.entity_description.value_fn(self.coordinator.data)

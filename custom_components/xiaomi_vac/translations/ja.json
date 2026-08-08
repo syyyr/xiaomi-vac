@@ -63,6 +63,8 @@
       "already_configured": "このロボット掃除機はすでにセットアップされています。",
       "reauth_successful": "再度ログインしました。ライブマップが復元されました。",
       "login_failed": "Xiaomiが拒否しました（{reason}）。メールとパスワードを確認して、もう一度試してください。",
+      "login_verification_required": "Xiaomiがこのサインインをブロックし、アカウントの確認を求めています。account.xiaomi.com（またはXiaomi Homeアプリ）でサインインし、求められた確認を完了してから、もう一度お試しください。",
+9c31041 (Fix translation placeholder validation error and quiet a known-harmless upstream warning)
       "no_devices": "このアカウントにはサポートされているロボット掃除機がありません。",
       "unsupported_model": "このモデルはまだサポートされていません（{model}）。"
     }

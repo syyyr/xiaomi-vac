@@ -63,6 +63,8 @@
       "already_configured": "Этот пылесос уже настроен.",
       "reauth_successful": "Вы снова вошли. Живая карта восстановлена.",
       "login_failed": "Xiaomi отклонила данные ({reason}). Проверьте электронную почту и пароль, затем повторите попытку.",
+      "login_verification_required": "Xiaomi заблокировала этот вход и требует подтверждения учётной записи. Войдите на account.xiaomi.com (или в приложении Xiaomi Home), пройдите запрошенную проверку и повторите попытку.",
+9c31041 (Fix translation placeholder validation error and quiet a known-harmless upstream warning)
       "no_devices": "На этой учетной записи нет поддерживаемых пылесосов.",
       "unsupported_model": "Эта модель еще не поддерживается ({model})."
     }

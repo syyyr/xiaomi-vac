@@ -230,6 +230,9 @@
           "two_in_one": "Two-in-one"
         }
       },
+      "fault": {
+        "name": "Fault code"
+      },
       "clean_area": {
         "name": "Clean area"
       },
@@ -262,6 +265,34 @@
       },
       "voice_pack": {
         "name": "Voice pack"
+      },
+      "cloth_state": {
+        "name": "Mop cloth",
+        "state": {
+          "none": "Not attached",
+          "exist": "Attached"
+        }
+      },
+      "filter_hours": {
+        "name": "Filter hours remaining"
+      },
+      "last_clean_area": {
+        "name": "Last clean area"
+      },
+      "last_clean_start": {
+        "name": "Last clean started"
+      },
+      "last_clean_time": {
+        "name": "Last clean duration"
+      },
+      "main_brush_hours": {
+        "name": "Main brush hours remaining"
+      },
+      "mop_hours": {
+        "name": "Mop hours remaining"
+      },
+      "side_brush_hours": {
+        "name": "Side brush hours remaining"
       }
     },
     "select": {

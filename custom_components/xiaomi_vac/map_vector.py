@@ -550,6 +550,14 @@ def vector_map(md: Any, unpacked: bytes, *, ijai_grid: bool = True,
     out["walls"] = [[to_m(w.x0), to_m(w.y0), to_m(w.x1), to_m(w.y1)]
                     for w in (md.walls or [])]
     out["no_go"] = [[to_m(v) for v in a.as_list()] for a in (md.no_go_areas or [])]
+    # No-mop zones, same source as no-go zones (both come from the device's
+    # virtualWalls data, distinguished only by type) — genuinely available
+    # for this device, confirmed against the actual protobuf schema.
+    # Carpet zones are NOT included here: checked the raw protobuf directly,
+    # the only carpet-related field anywhere in it is a single calibration
+    # offset (angle+distance for the mop-lift mechanism) - there's no zone
+    # geometry for carpets transmitted by this device at all, so there's
+    # nothing real to draw.
     out["no_mop"] = [[to_m(v) for v in a.as_list()] for a in (md.no_mopping_areas or [])]
     out["zones"] = [[to_m(z.x0), to_m(z.y0), to_m(z.x1), to_m(z.y1)]
                     for z in (md.zones or [])]

@@ -114,21 +114,10 @@
     },
     "error": {
       "unsupported_model": "Dit model wordt nog niet ondersteund.",
-<<<<<<< HEAD
-      "cannot_connect": "Kan de stofzuiger niet bereiken op dit IP-adres met deze token.",
-      "invalid_auth": "Verkeerd e-mailadres/telefoonnumer of wachtwoord. Als je zeker bent dat deze juist zijn, log dan opnieuw in via account.xioami.com om eventuele security checks to voltooien, en probeer dan opnieuw.",
-      "oauth_failed": "Xiaomi OAuth mislukt. Probeer de link opnieuw of plak de code manueel.",
-      "oauth_region_failed": "Het is niet gelukt om de Xiaomi OAuth regio af te leiden op basis van deze code."
-    },
-      "progress": {
-      	"miot_oauth_auth": "Open [Xiaomi OAuth]({authorize_url}) in een nieuwe tab. Na goedkeuring zal Xiaomi je automatisch richting Home Assistant terugsturen en zal dit proces verdergezet worden."
-||||||| parent of 7270042 (Complete every translation file: real-time map OAuth flow + remaining sensor names)
-      "cannot_connect": "Kan de stofzuiger niet bereiken op dat IP-adres met dat token."
-=======
       "cannot_connect": "Kan de stofzuiger niet bereiken op dat IP-adres met dat token.",
       "oauth_failed": "Xiaomi OAuth is mislukt. Probeer de link opnieuw of plak de code handmatig.",
       "oauth_region_failed": "Kon de Xiaomi OAuth-regio niet bepalen aan de hand van die code."
->>>>>>> 7270042 (Complete every translation file: real-time map OAuth flow + remaining sensor names)
+7270042 (Complete every translation file: real-time map OAuth flow + remaining sensor names)
     },
     "abort": {
       "already_configured": "Deze stofzuiger is al ingesteld.",
@@ -137,14 +126,10 @@
       "login_verification_required": "Xiaomi heeft deze aanmelding geblokkeerd en vraagt om accountverificatie. Log in op account.xiaomi.com (of in de Xiaomi Home-app), voltooi de gevraagde verificatie en probeer het opnieuw.",
       "no_devices": "Geen ondersteunde stofzuigers op deze account.",
       "unsupported_model": "Dit model wordt nog niet ondersteund (alleen ijai/Xiaomi-merk ijai stofzuigers)."
-<<<<<<< HEAD
-9c31041 (Fix translation placeholder validation error and quiet a known-harmless upstream warning)
-||||||| parent of 7270042 (Complete every translation file: real-time map OAuth flow + remaining sensor names)
-=======
     },
     "progress": {
       "miot_oauth_auth": "Open [Xiaomi OAuth]({authorize_url}) in een nieuw tabblad. Na goedkeuring keert Xiaomi terug naar Home Assistant en gaat deze stap automatisch verder."
->>>>>>> 7270042 (Complete every translation file: real-time map OAuth flow + remaining sensor names)
+7270042 (Complete every translation file: real-time map OAuth flow + remaining sensor names)
     }
   },
   "entity": {
@@ -194,15 +179,10 @@
       "battery": {
         "name": "Batterij"
       },
-      "door_state": {
-        "name": "Stof/waterbak",
-        "state": {
-          "none": "Geen",
-          "dust_box": "Stofbak",
-          "water_box": "Waterbak",
-          "two_in_one": "Twee-in-één"
-        }
+      "fault": {
+        "name": "Foutcode"
       },
+1450bb2 (Add no-go/no-mop zone display and a fault code sensor; fix a translation regression)
       "clean_area": {
         "name": "Schoongemaakt oppervlak"
       },
@@ -219,23 +199,6 @@
         "name": "Levensduur filter"
       },
       "mop_life": {
-<<<<<<< HEAD
-        "name": "Levensduur dweil"
-      },
-      "dust_bag_life": {
-        "name": "Levensduur stofzak"
-      },
-      "detergent_life": {
-        "name": "Levensduur schoonmaakmiddel"
-      },
-      "drying_progress": {
-        "name": "Voortgang dweilen drogen"
-      },
-      "dry_left_time": {
-        "name": "Resterende tijd drogen van dweilen"
-||||||| parent of 7270042 (Complete every translation file: real-time map OAuth flow + remaining sensor names)
-        "name": "Levensduur zwabber"
-=======
         "name": "Levensduur zwabber"
       },
       "cloth_state": {
@@ -274,7 +237,7 @@
       },
       "side_brush_hours": {
         "name": "Resterende uren zijborstel"
->>>>>>> 7270042 (Complete every translation file: real-time map OAuth flow + remaining sensor names)
+7270042 (Complete every translation file: real-time map OAuth flow + remaining sensor names)
       }
     },
     "select": {

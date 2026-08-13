@@ -113,6 +113,9 @@
       "battery": {
         "name": "Bateria"
       },
+      "fault": {
+        "name": "Kod błędu"
+      },
       "clean_area": {
         "name": "Czyszczona powierzchnia"
       },

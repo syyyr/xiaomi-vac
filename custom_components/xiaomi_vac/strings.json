@@ -230,6 +230,9 @@
           "two_in_one": "Two-in-one"
         }
       },
+      "fault": {
+        "name": "Fault code"
+      },
       "clean_area": {
         "name": "Clean area"
       },

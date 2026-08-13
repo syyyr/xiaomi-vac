@@ -90,16 +90,11 @@
       "login_verification_required": "Xiaomi ha bloccato questo accesso e richiede la verifica dell'account. Effettui l'accesso su account.xiaomi.com (o nell'app Xiaomi Home), completi la verifica richiesta, quindi riprovi.",
 9c31041 (Fix translation placeholder validation error and quiet a known-harmless upstream warning)
       "no_devices": "Nessun aspirapolvere supportato su questo account.",
-<<<<<<< HEAD
-      "unsupported_model": "Questo modello non è ancora supportato ({model})."
-||||||| parent of 7270042 (Complete every translation file: real-time map OAuth flow + remaining sensor names)
-      "unsupported_model": "Questo modello non è ancora supportato (solo aspirapolveri ijai/Xiaomi)."
-=======
       "unsupported_model": "Questo modello non è ancora supportato (solo aspirapolveri ijai/Xiaomi)."
     },
     "progress": {
       "miot_oauth_auth": "Apra [Xiaomi OAuth]({authorize_url}) in una nuova scheda. Dopo l'approvazione, Xiaomi dovrebbe tornare a Home Assistant e questo passaggio continuerà automaticamente."
->>>>>>> 7270042 (Complete every translation file: real-time map OAuth flow + remaining sensor names)
+7270042 (Complete every translation file: real-time map OAuth flow + remaining sensor names)
     }
   },
   "entity": {
@@ -123,15 +118,10 @@
       "battery": {
         "name": "Batteria"
       },
-      "door_state": {
-        "name": "Vaschetta",
-        "state": {
-          "none": "Nessuna",
-          "dust_box": "Vaschetta polvere",
-          "water_box": "Vaschetta acqua",
-          "two_in_one": "Due in uno"
-        }
+      "fault": {
+        "name": "Codice errore"
       },
+1450bb2 (Add no-go/no-mop zone display and a fault code sensor; fix a translation regression)
       "clean_area": {
         "name": "Area pulita"
       },

@@ -283,6 +283,19 @@ class XiaomiMapCoordinator(DataUpdateCoordinator[MapResult]):
             _LOGGER.debug("MQTT curMapId=%s — scheduling map refresh", self._mqtt_active_id)
             self._schedule_mqtt_refresh(request_upload=True)
         elif msg.kind == "event" and msg.siid == _SIID_MAP and msg.eiid == _EIID_MAP_UPLOAD:
+            # This event (10/6, "test-upload-map") IS the device telling us it
+            # just uploaded a fresh map. Calling request_map_upload() here too
+            # asks it to upload again right after it already said it did -
+            # confirmed via debug log to reliably fail (both the primary
+            # upload_by_mapid_ii action and its upload_by_mapid fallback time
+            # out with miio -9999 "user ack timeout") while cleaning, every
+            # throttle cycle, on an ijai C101EU. It's also unnecessary: the
+            # subsequent async_refresh() below already picks up the just-
+            # uploaded map via the normal fetch path regardless of whether
+            # this call succeeds - that's the best-effort try/except in
+            # async_request_map_upload(). Only request an upload for the
+            # curMapId-change case above, where we're asking for a specific
+            # map we have no freshness confirmation for yet.
             _LOGGER.debug("MQTT map upload event — scheduling map refresh")
             self._notify_mqtt_upload_waiters()
             self._schedule_mqtt_refresh()
@@ -324,86 +337,6 @@ class XiaomiMapCoordinator(DataUpdateCoordinator[MapResult]):
                 return
             self._last_live_render = now
             await self._async_render_live()
-
-    async def _async_render_position_only(self) -> None:
-        """Push a position-only render (P-frame) between full renders.
-
-        Falls back silently (the 8s full-render cadence still applies) when no
-        base image is cached yet or the stamp fails.
-        """
-        fetcher = self._fetcher
-        now = time.monotonic()
-        if (
-            fetcher is None
-            or self.data is None
-            or self._live_position is None
-            or now - self._last_fast_push < _LIVE_FAST_MIN_INTERVAL
-        ):
-            return
-        try:
-            result = await self.hass.async_add_executor_job(
-                fetcher.render_position_only, self._live_position,
-            )
-        except Exception:  # noqa: BLE001
-            _LOGGER.debug("fast position render failed", exc_info=True)
-            return
-        if result is None or self.data is None:
-            return
-        self._last_fast_push = now
-        self.data.image_png = result.image_png
-        self.data.attributes["vacuum_position"] = result.attributes.get("vacuum_position")
-        self._stamp_live_vacuum(self.data)
-        self.async_update_listeners()
-        _LOGGER.debug("live map fast-pushed (pos=%s)", self._live_position[:2])
-
-    def _stamp_live_vacuum(self, data: MapResult) -> None:
-        """Write the latest MQTT position into a serve payload's vector(s).
-
-        The vector's `vacuum` comes from the decoded blob's header, which lags
-        the MQTT P-frames the fast path tracks; the card's map SVG reads it
-        from this endpoint's JSON, so stamp the freshest known position into
-        the active map entry (and the back-compat single vector) whenever a
-        payload is built or pushed. Coordinates are converted with the brand's
-        overlay units (the angle is never a length and passes through).
-        """
-        fetcher = self._fetcher
-        pos = self._live_position
-        if fetcher is None or pos is None or data is None:
-            return
-        vac = {
-            "x": pos[0] / fetcher._overlay_units,  # noqa: SLF001
-            "y": pos[1] / fetcher._overlay_units,  # noqa: SLF001
-            "a": pos[2],
-        }
-        if isinstance(data.vector, dict):
-            data.vector["vacuum"] = vac
-        for entry in data.maps or []:
-            if isinstance(entry, dict) and entry.get("active"):
-                entry["vacuum"] = vac
-
-    async def _async_render_live(self) -> None:
-        """Re-render the cached base map with the live position and push it."""
-        fetcher = self._fetcher
-        if fetcher is None:
-            return
-        base = getattr(fetcher, "_last_unpacked", None)
-        if base is None or self.data is None or self._live_position is None:
-            return
-        patched = fetcher.with_vacuum_position(base, self._live_position)
-        try:
-            result = await self.hass.async_add_executor_job(
-                fetcher._result_from_unpacked, patched, SlotAttempt(slot="live"),
-            )
-        except Exception:  # noqa: BLE001
-            _LOGGER.debug("live map render failed", exc_info=True)
-            return
-        if result is None or self.data is None:
-            return
-        self.data.image_png = result.image_png
-        self.data.attributes["vacuum_position"] = result.attributes.get("vacuum_position")
-        self._stamp_live_vacuum(self.data)
-        self.async_update_listeners()
-        _LOGGER.debug("live map pushed (pos=%s)", self._live_position[:2])
 
     def _new_mqtt_upload_waiter(self) -> asyncio.Future[None]:
         waiter: asyncio.Future[None] = self.hass.loop.create_future()

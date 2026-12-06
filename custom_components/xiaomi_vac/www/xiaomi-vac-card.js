@@ -351,7 +351,7 @@ class XiaomiVacCard extends HTMLElement {
   // Defer to the next settle, and keep the user on their current page.
   _rebuild() {
     const track = this._root && this._root.querySelector(".track");
-    if (this._down || this._zoomDown || (track && track.classList.contains("anim"))) {
+    if (this._down || this._zoomDown || this._roomTouchDown || (track && track.classList.contains("anim"))) {
       this._pendingRebuild = true;
       return;
     }
@@ -629,6 +629,17 @@ class XiaomiVacCard extends HTMLElement {
       r.onkeydown = (e) => {
         if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); }
       };
+      r.addEventListener("pointerdown", () => { this._roomTouchDown = true; });
+      const release = () => {
+        this._roomTouchDown = false;
+        if (this._pendingRebuild) {
+          setTimeout(() => {
+            if (this._pendingRebuild) { this._pendingRebuild = false; this._buildPages(true); }
+          }, 0);
+        }
+      };
+      r.addEventListener("pointerup", release);
+      r.addEventListener("pointercancel", release);
     });
     this._root.querySelectorAll(".pg-map").forEach((pg) => {
       const svg = pg.querySelector("svg");

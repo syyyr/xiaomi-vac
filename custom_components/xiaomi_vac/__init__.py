@@ -122,6 +122,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: XiaomiConfigEntry) -> bo
     """Set up Xiaomi Vacuum from a config entry."""
     data = entry.data
 
+    logging.getLogger("vacuum_map_parser_ijai.image_parser").setLevel(logging.ERROR)
+
     device = await hass.async_add_executor_job(
         IjaiVacuumDevice, data[CONF_HOST], data[CONF_TOKEN], data[CONF_MODEL]
     )

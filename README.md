@@ -1,11 +1,12 @@
 <div align="center">
 
-# Xiaomi Vacuum S20 Integration and Card for Home Assistant    m1xminus  <a href="https://www.buymeacoffee.com/m1xminus" target="_blank"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me a Coffee" style="height: 30px !important;width: 117px !important;" ></a>
+# Xiaomi Vacuum S20 Integration and Card for Home Assistant
 
 **Live maps, room cleaning, local control, enhanced sensors, and custom presets tailored specifically for the Xiaomi Robot Vacuum S20 (`xiaomi.vacuum.d106gl`).**
 
 > [!NOTE]
 > This repository is a specialized fork of [letitbe-dull/xiaomi-vac](https://github.com/letitbe-dull/xiaomi-vac) focused on optimizing performance, expanded sensor data, and preset capabilities for the **Xiaomi S20 (`d106gl`)**.
+> This fork includes changes by [m1xminus](https://github.com/m1xminus) and is rebased and maintained by [syyyr](https://github.com/syyyr).
 
 </div>
 

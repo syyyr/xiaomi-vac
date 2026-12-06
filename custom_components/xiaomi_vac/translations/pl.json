@@ -105,6 +105,18 @@
       },
       "mop_life": {
         "name": "Żywotność pędu mopującego"
+      },
+      "last_completed_clean_duration": {
+        "name": "Czas trwania ostatniego zakończonego sprzątania"
+      },
+      "last_completed_clean_area": {
+        "name": "Powierzchnia ostatniego zakończonego sprzątania"
+      },
+      "last_completed_clean_end": {
+        "name": "Zakończenie ostatniego sprzątania"
+      },
+      "fault": {
+        "name": "Fault code"
       }
     },
     "select": {

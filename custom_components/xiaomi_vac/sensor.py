@@ -10,11 +10,13 @@ from homeassistant.components.sensor import (
     SensorEntityDescription,
     SensorStateClass,
 )
-from homeassistant.const import PERCENTAGE, EntityCategory, UnitOfTime
+from homeassistant.const import PERCENTAGE, EntityCategory, UnitOfArea, UnitOfTime
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.restore_state import RestoreEntity
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
+from homeassistant.util import dt as dt_util
 
 from . import XiaomiConfigEntry
 from .const import DOMAIN
@@ -179,7 +181,21 @@ async def async_setup_entry(
 ) -> None:
     coordinator = entry.runtime_data.control
     sensors = build_sensors(coordinator.device.profile)
-    async_add_entities(XiaomiVacuumSensor(coordinator, entry, d) for d in sensors)
+    entities: list[SensorEntity] = [
+        XiaomiVacuumSensor(coordinator, entry, d) for d in sensors
+    ]
+    clean_history = coordinator.device.profile.clean_history
+    if (
+        clean_history is not None
+        and getattr(clean_history, "live_clean_time", None) is not None
+        and getattr(clean_history, "live_clean_area", None) is not None
+    ):
+        entities.extend([
+            XiaomiLastCompletedCleanDurationSensor(coordinator, entry, "last_completed_clean_duration"),
+            XiaomiLastCompletedCleanAreaSensor(coordinator, entry, "last_completed_clean_area"),
+            XiaomiLastCompletedCleanEndSensor(coordinator, entry, "last_completed_clean_end"),
+        ])
+    async_add_entities(entities)
 
 
 class XiaomiVacuumSensor(CoordinatorEntity[XiaomiVacuumCoordinator], SensorEntity):
@@ -196,3 +212,68 @@ class XiaomiVacuumSensor(CoordinatorEntity[XiaomiVacuumCoordinator], SensorEntit
     @property
     def native_value(self) -> int | str | None:
         return self.entity_description.value_fn(self.coordinator.data)
+
+
+class _XiaomiLastCompletedCleanBase(CoordinatorEntity[XiaomiVacuumCoordinator], RestoreEntity, SensorEntity):
+    _attr_has_entity_name = True
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _source_attr: str = ""
+
+    def __init__(self, coordinator: XiaomiVacuumCoordinator, entry, key: str) -> None:
+        super().__init__(coordinator)
+        base = entry.unique_id or entry.entry_id
+        self._attr_unique_id = f"{base}_{key}"
+        self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, base)})
+        self._restored_value: int | datetime | None = None
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        if getattr(self.coordinator, self._source_attr) is not None:
+            return
+        last_state = await self.async_get_last_state()
+        if last_state is None or last_state.state in ("unknown", "unavailable"):
+            return
+        self._restored_value = self._parse_restored(last_state.state)
+
+    def _parse_restored(self, raw: str) -> int | datetime | None:
+        raise NotImplementedError
+
+    @property
+    def native_value(self) -> int | datetime | None:
+        value = getattr(self.coordinator, self._source_attr)
+        return value if value is not None else self._restored_value
+
+
+class XiaomiLastCompletedCleanDurationSensor(_XiaomiLastCompletedCleanBase):
+    _attr_translation_key = "last_completed_clean_duration"
+    _attr_native_unit_of_measurement = UnitOfTime.MINUTES
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _source_attr = "last_completed_clean_duration"
+
+    def _parse_restored(self, raw: str) -> int | None:
+        try:
+            return int(float(raw))
+        except (TypeError, ValueError):
+            return None
+
+
+class XiaomiLastCompletedCleanAreaSensor(_XiaomiLastCompletedCleanBase):
+    _attr_translation_key = "last_completed_clean_area"
+    _attr_native_unit_of_measurement = UnitOfArea.SQUARE_METERS
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _source_attr = "last_completed_clean_area"
+
+    def _parse_restored(self, raw: str) -> int | None:
+        try:
+            return int(float(raw))
+        except (TypeError, ValueError):
+            return None
+
+
+class XiaomiLastCompletedCleanEndSensor(_XiaomiLastCompletedCleanBase):
+    _attr_translation_key = "last_completed_clean_end"
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
+    _source_attr = "last_completed_clean_end"
+
+    def _parse_restored(self, raw: str) -> datetime | None:
+        return dt_util.parse_datetime(raw)

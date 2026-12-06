@@ -105,6 +105,18 @@
       },
       "mop_life": {
         "name": "Vida útil de la mopa"
+      },
+      "last_completed_clean_duration": {
+        "name": "Duración de la última limpieza completada"
+      },
+      "last_completed_clean_area": {
+        "name": "Área de la última limpieza completada"
+      },
+      "last_completed_clean_end": {
+        "name": "Última limpieza completada finalizada"
+      },
+      "fault": {
+        "name": "Fault code"
       }
     },
     "select": {

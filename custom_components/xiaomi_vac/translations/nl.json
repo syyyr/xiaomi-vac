@@ -97,8 +97,8 @@
       "oauth_failed": "Xiaomi OAuth mislukt. Probeer de link opnieuw of plak de code manueel.",
       "oauth_region_failed": "Het is niet gelukt om de Xiaomi OAuth regio af te leiden op basis van deze code."
     },
-      "progress": {
-      	"miot_oauth_auth": "Open [Xiaomi OAuth]({authorize_url}) in een nieuwe tab. Na goedkeuring zal Xiaomi je automatisch richting Home Assistant terugsturen en zal dit proces verdergezet worden."
+    "progress": {
+      "miot_oauth_auth": "Open [Xiaomi OAuth]({authorize_url}) in een nieuwe tab. Na goedkeuring zal Xiaomi je automatisch richting Home Assistant terugsturen en zal dit proces verdergezet worden."
     },
     "abort": {
       "already_configured": "Deze stofzuiger is al ingesteld.",
@@ -112,7 +112,7 @@
       "unsupported_model": "{model} werd gevonden, en deze is nog niet ondersteund. Open een verzoek voor een nieuw model op de GitHub-pagina van deze integration. Vergeet niet om de naam van het mdel te vermelden."
     }
   },
-    "options": {
+  "options": {
     "step": {
       "miot_oauth_method": {
         "title": "Koppel Xiaomi OAuth",
@@ -258,10 +258,22 @@
       },
       "dry_left_time": {
         "name": "Resterende tijd drogen van dweilen"
+      },
+      "last_completed_clean_duration": {
+        "name": "Duur laatste voltooide schoonmaakbeurt"
+      },
+      "last_completed_clean_area": {
+        "name": "Oppervlakte laatste voltooide schoonmaakbeurt"
+      },
+      "last_completed_clean_end": {
+        "name": "Laatste voltooide schoonmaakbeurt beëindigd"
+      },
+      "fault": {
+        "name": "Fault code"
       }
     },
     "select": {
-     "drying_time": {
+      "drying_time": {
         "name": "Duurtijd drogen van dweilen",
         "state": {
           "2_hours": "2 uur",

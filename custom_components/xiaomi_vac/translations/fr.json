@@ -105,6 +105,18 @@
       },
       "mop_life": {
         "name": "Durée de vie de la serpillière"
+      },
+      "last_completed_clean_duration": {
+        "name": "Durée du dernier nettoyage terminé"
+      },
+      "last_completed_clean_area": {
+        "name": "Surface du dernier nettoyage terminé"
+      },
+      "last_completed_clean_end": {
+        "name": "Fin du dernier nettoyage terminé"
+      },
+      "fault": {
+        "name": "Fault code"
       }
     },
     "select": {

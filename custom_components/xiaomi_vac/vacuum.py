@@ -15,7 +15,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv, entity_platform
 from homeassistant.helpers.device_registry import DeviceInfo
-from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.entity_platform import AddEntitiesCallback, SupportsResponse
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from . import XiaomiConfigEntry
@@ -79,6 +79,33 @@ async def async_setup_entry(
         {vol.Required("confirm_movement"): vol.All(cv.boolean, vol.Equal(True))},
         "async_refresh_map",
     )
+    platform.async_register_entity_service(
+        "get_room_preferences",
+        {vol.Optional("map_id"): vol.Coerce(int)},
+        "async_get_room_preferences",
+        supports_response=SupportsResponse.ONLY,
+    )
+    platform.async_register_entity_service(
+        "set_room_preferences",
+        {
+            vol.Required("preferences"): vol.All(cv.ensure_list, [dict]),
+            vol.Optional("map_id"): vol.Coerce(int),
+        },
+        "async_set_room_preferences",
+    )
+    platform.async_register_entity_service(
+        "apply_room_preferences",
+        {
+            vol.Required("active_rooms"): vol.All(cv.ensure_list, [dict]),
+            vol.Optional("map_id"): vol.Coerce(int),
+        },
+        "async_apply_room_preferences",
+    )
+    platform.async_register_entity_service(
+        "resume_or_start",
+        {vol.Optional("map_id"): vol.Coerce(int)},
+        "async_resume_or_start",
+    )
 
 
 class XiaomiVacuum(CoordinatorEntity[XiaomiVacuumCoordinator], StateVacuumEntity):
@@ -135,14 +162,137 @@ class XiaomiVacuum(CoordinatorEntity[XiaomiVacuumCoordinator], StateVacuumEntity
         )
 
     async def async_pause(self) -> None:
+        try:
+            result = await self.async_get_room_preferences()
+            chosen = [
+                int(p["room_id"]) for p in result.get("preferences", [])
+                if str(p.get("choose")) == "1"
+            ]
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.warning(
+                "%s: pause couldn't read room preferences, falling back to a plain pause/stop: %s",
+                self._device.model, err,
+            )
+            chosen = []
+        if chosen:
+            data = self._entry.data
+            if _has_cloud_session(data):
+                try:
+                    await self.hass.async_add_executor_job(_cloud_pause_room_clean, data, self._device)
+                    await self.coordinator.async_request_refresh()
+                    return
+                except Exception as cloud_err:  # noqa: BLE001
+                    _LOGGER.warning(
+                        "%s: cloud job-aware pause failed, falling back to plain pause/stop: %s",
+                        self._device.model, cloud_err,
+                    )
         await self.hass.async_add_executor_job(self._device.pause)
         await self.coordinator.async_request_refresh()
 
     async def async_locate(self, **kwargs) -> None:
         await self.hass.async_add_executor_job(self._device.locate)
 
+    async def _refresh_map_soon(self) -> None:
+        map_coord = getattr(self._entry.runtime_data, "map", None)
+        if map_coord is not None:
+            await map_coord.async_request_refresh()
+
+    async def async_resume_or_start(self, map_id: int | None = None) -> None:
+        try:
+            result = await self.async_get_room_preferences(map_id)
+            chosen = [
+                int(p["room_id"]) for p in result.get("preferences", [])
+                if str(p.get("choose")) == "1"
+            ]
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.warning(
+                "%s: resume_or_start couldn't read room preferences, falling back to a plain start: %s",
+                self._device.model, err,
+            )
+            chosen = []
+        if not chosen:
+            await self.async_start()
+            return
+        data = self._entry.data
+        if _has_cloud_session(data):
+            try:
+                await self.hass.async_add_executor_job(_cloud_resume_room_clean, data, self._device)
+                await self.coordinator.async_request_refresh()
+                return
+            except Exception as cloud_err:  # noqa: BLE001
+                _LOGGER.warning(
+                    "%s: cloud resume failed, falling back to re-sending room ids: %s",
+                    self._device.model, cloud_err,
+                )
+        await self.async_clean_segment(chosen)
+
+    async def async_get_room_preferences(self, map_id: int | None = None) -> dict:
+        data = self._entry.data
+        if _has_cloud_session(data):
+            try:
+                prefs = await self.hass.async_add_executor_job(
+                    _cloud_get_room_preferences, data, self._device, map_id
+                )
+                return {"preferences": prefs}
+            except Exception as cloud_err:  # noqa: BLE001
+                _LOGGER.warning(
+                    "%s: cloud get-preferences failed, falling back to local: %s",
+                    self._device.model, cloud_err,
+                )
+        try:
+            prefs = await self.hass.async_add_executor_job(self._device.get_room_preferences, map_id)
+            return {"preferences": prefs}
+        except Exception as err:  # noqa: BLE001
+            raise HomeAssistantError(f"Reading room preferences failed: {err}") from err
+
+    async def async_set_room_preferences(self, preferences: list[dict], map_id: int | None = None) -> None:
+        data = self._entry.data
+        if _has_cloud_session(data):
+            try:
+                await self.hass.async_add_executor_job(
+                    _cloud_set_room_preferences, data, self._device, preferences, map_id
+                )
+                await self._refresh_map_soon()
+                return
+            except Exception as cloud_err:  # noqa: BLE001
+                _LOGGER.warning(
+                    "%s: cloud set-preferences failed, falling back to local: %s",
+                    self._device.model, cloud_err,
+                )
+        try:
+            await self.hass.async_add_executor_job(self._device.set_room_preferences, preferences, map_id)
+        except Exception as err:  # noqa: BLE001
+            raise HomeAssistantError(f"Setting room preferences failed: {err}") from err
+        await self._refresh_map_soon()
+
+    async def async_apply_room_preferences(self, active_rooms: list[dict], map_id: int | None = None) -> None:
+        data = self._entry.data
+        if _has_cloud_session(data):
+            try:
+                await self.hass.async_add_executor_job(
+                    _cloud_apply_room_preferences, data, self._device, active_rooms, map_id
+                )
+                await self._refresh_map_soon()
+                return
+            except Exception as cloud_err:  # noqa: BLE001
+                _LOGGER.warning(
+                    "%s: cloud apply-preferences failed, falling back to local: %s",
+                    self._device.model, cloud_err,
+                )
+        try:
+            await self.hass.async_add_executor_job(self._device.apply_room_preferences, active_rooms, map_id)
+        except Exception as err:  # noqa: BLE001
+            raise HomeAssistantError(f"Applying room preferences failed: {err}") from err
+        await self._refresh_map_soon()
+
     async def async_clean_segment(self, segments: list[int]) -> None:
         """Clean one or more rooms by their map room id (tap-to-clean)."""
+        if not segments:
+            raise HomeAssistantError(
+                "clean_segment called with no room ids — refusing, since an empty "
+                "list is silently treated as a full-home clean by this device rather "
+                "than \"clean nothing\""
+            )
         data = self._entry.data
         if _has_cloud_session(data):
             # ijai proven, xiaomi inferred, viomi/dreame/roidmi best-effort-unverified — plan v1.2.2
@@ -152,6 +302,7 @@ class XiaomiVacuum(CoordinatorEntity[XiaomiVacuumCoordinator], StateVacuumEntity
                 )
                 _LOGGER.debug("%s: room-clean served via cloud", self._device.model)
                 await self.coordinator.async_request_refresh()
+                await self._refresh_map_soon()
                 return
             except Exception as cloud_err:  # noqa: BLE001
                 _LOGGER.warning(
@@ -166,6 +317,7 @@ class XiaomiVacuum(CoordinatorEntity[XiaomiVacuumCoordinator], StateVacuumEntity
         except Exception as err:  # noqa: BLE001
             raise HomeAssistantError(f"Room cleaning failed: {err}") from err
         await self.coordinator.async_request_refresh()
+        await self._refresh_map_soon()
 
     async def async_clean_zone(self, zone: list[float]) -> None:
         """Clean a rectangular zone in map coordinates."""
@@ -341,3 +493,98 @@ def _cloud_set_current_map(data: dict, device: IjaiVacuumDevice, map_id: int) ->
     )
     if not _cloud_action_ok(response):
         raise ValueError(f"Xiaomi cloud rejected map-switch: {response}")
+
+
+def _cloud_get_room_preferences(data: dict, device: IjaiVacuumDevice, map_id: int | None) -> list[dict]:
+    cloud = XiaomiCloud(str(data[CONF_USERNAME]))
+    cloud.restore_session(data[CONF_USER_ID], data[CONF_SSECURITY], data[CONF_SERVICE_TOKEN], data.get(CONF_PASS_TOKEN))
+    server = str(data[CONF_SERVER])
+    did = str(data[CONF_DEVICE_ID])
+    resolved_map_id = map_id
+    if resolved_map_id is None:
+        cap = device.profile.map
+        if isinstance(cap, MapCapability) and cap.current_map_id is not None:
+            resp = cloud.cloud_get_prop_plain(server, did, cap.current_map_id.siid, cap.current_map_id.piid)
+            if isinstance(resp, dict):
+                result = resp.get("result")
+                if isinstance(result, list) and result and isinstance(result[0], dict):
+                    resolved_map_id = result[0].get("value")
+    if resolved_map_id is None:
+        resolved_map_id = device.get_current_map_id()
+    if resolved_map_id is None:
+        raise ValueError(f"{device.model}: could not determine the current map id")
+    params = device.get_room_preferences_params(int(resolved_map_id))
+    if params is None:
+        raise ValueError(f"{device.model} has no get-preference action")
+    action, action_params = params
+    response = cloud.cloud_action_plain(server, did, action.siid, action.aiid, action_params)
+    if not _cloud_action_ok(response):
+        response = cloud.cloud_action(server, did, action.siid, action.aiid, action_params)
+    if not _cloud_action_ok(response):
+        raise ValueError(f"Xiaomi cloud rejected get-preference: {response}")
+    out = response.get("result", {}).get("out") if isinstance(response, dict) else None
+    raw = out[0] if out else None
+    if raw is None:
+        raise ValueError(f"Xiaomi cloud get-preference returned no data: {response!r}")
+    from .device import parse_room_preferences
+    return parse_room_preferences(raw)
+
+
+def _cloud_apply_room_preferences(data: dict, device: IjaiVacuumDevice, active_rooms: list[dict], map_id: int | None) -> None:
+    cloud = XiaomiCloud(str(data[CONF_USERNAME]))
+    cloud.restore_session(data[CONF_USER_ID], data[CONF_SSECURITY], data[CONF_SERVICE_TOKEN], data.get(CONF_PASS_TOKEN))
+    server = str(data[CONF_SERVER])
+    did = str(data[CONF_DEVICE_ID])
+    resolved_map_id = map_id
+    if resolved_map_id is None:
+        cap = device.profile.map
+        if isinstance(cap, MapCapability) and cap.current_map_id is not None:
+            resp = cloud.cloud_get_prop_plain(server, did, cap.current_map_id.siid, cap.current_map_id.piid)
+            if isinstance(resp, dict):
+                result = resp.get("result")
+                if isinstance(result, list) and result and isinstance(result[0], dict):
+                    resolved_map_id = result[0].get("value")
+    if resolved_map_id is None:
+        resolved_map_id = device.get_current_map_id()
+    if resolved_map_id is None:
+        raise ValueError(f"{device.model}: could not determine the current map id")
+    current = _cloud_get_room_preferences(data, device, int(resolved_map_id))
+    from .device import merge_room_preferences
+    merged = merge_room_preferences(current, [dict(p, choose=1) for p in active_rooms])
+    params = device.set_room_preferences_params(merged, int(resolved_map_id))
+    if params is None:
+        raise ValueError(f"{device.model} has no set-preference action")
+    action, action_params = params
+    response = cloud.cloud_action_plain(server, did, action.siid, action.aiid, action_params)
+    if not _cloud_action_ok(response):
+        response = cloud.cloud_action(server, did, action.siid, action.aiid, action_params)
+    if not _cloud_action_ok(response):
+        raise ValueError(f"Xiaomi cloud rejected set-preference: {response}")
+
+
+def _cloud_set_room_preferences(data: dict, device: IjaiVacuumDevice, preferences: list[dict], map_id: int | None) -> None:
+    _cloud_apply_room_preferences(data, device, preferences, map_id)
+
+
+def _cloud_pause_room_clean(data: dict, device: IjaiVacuumDevice) -> None:
+    params = device.room_clean_pause_params()
+    if params is None:
+        raise ValueError(f"{device.model} has no room-clean pause action")
+    action, action_params = params
+    cloud = XiaomiCloud(str(data[CONF_USERNAME]))
+    cloud.restore_session(data[CONF_USER_ID], data[CONF_SSECURITY], data[CONF_SERVICE_TOKEN], data.get(CONF_PASS_TOKEN))
+    response = cloud.cloud_action(str(data[CONF_SERVER]), str(data[CONF_DEVICE_ID]), action.siid, action.aiid, action_params)
+    if not _cloud_action_ok(response):
+        raise ValueError(f"Xiaomi cloud rejected room-clean pause: {response}")
+
+
+def _cloud_resume_room_clean(data: dict, device: IjaiVacuumDevice) -> None:
+    params = device.room_clean_resume_params()
+    if params is None:
+        raise ValueError(f"{device.model} has no room-clean resume action")
+    action, action_params = params
+    cloud = XiaomiCloud(str(data[CONF_USERNAME]))
+    cloud.restore_session(data[CONF_USER_ID], data[CONF_SSECURITY], data[CONF_SERVICE_TOKEN], data.get(CONF_PASS_TOKEN))
+    response = cloud.cloud_action(str(data[CONF_SERVER]), str(data[CONF_DEVICE_ID]), action.siid, action.aiid, action_params)
+    if not _cloud_action_ok(response):
+        raise ValueError(f"Xiaomi cloud rejected room-clean resume: {response}")

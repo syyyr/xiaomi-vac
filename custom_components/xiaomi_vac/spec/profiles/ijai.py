@@ -178,6 +178,8 @@ IJAI_V1 = ModelProfile(
         clean_room_mode=Prop(7, 25),
         clean_room_oper=Prop(7, 26),
         set_room_clean=Action(7, 3, in_piids=(24, 25, 26)),
+        get_preference=Action(7, 10),
+        set_preference=Action(7, 9),
     ),
     schedule=ScheduleCapability(
         service=8,
@@ -298,6 +300,8 @@ IJAI_V2 = ModelProfile(
         clean_room_mode=Prop(7, 25),
         clean_room_oper=Prop(7, 26),
         set_room_clean=Action(7, 3, in_piids=(24, 25, 26)),
+        get_preference=Action(7, 10),
+        set_preference=Action(7, 9),
     ),
     schedule=ScheduleCapability(
         service=8,
@@ -415,6 +419,8 @@ IJAI_V3 = ModelProfile(
         clean_room_mode=Prop(7, 25),
         clean_room_oper=Prop(7, 26),
         set_room_clean=Action(7, 3, in_piids=(24, 25, 26)),
+        get_preference=Action(7, 10),
+        set_preference=Action(7, 9),
     ),
     schedule=ScheduleCapability(
         service=8,
@@ -663,6 +669,8 @@ IJAI_V13 = ModelProfile(
         clean_room_mode=Prop(7, 25),
         clean_room_oper=Prop(7, 26),
         set_room_clean=Action(7, 3, in_piids=(24, 25, 26)),
+        get_preference=Action(7, 10),
+        set_preference=Action(7, 9),
     ),
     schedule=ScheduleCapability(
         service=8,
@@ -785,6 +793,8 @@ IJAI_V14 = ModelProfile(
         clean_room_mode=Prop(7, 25),
         clean_room_oper=Prop(7, 26),
         set_room_clean=Action(7, 3, in_piids=(24, 25, 26)),
+        get_preference=Action(7, 10),
+        set_preference=Action(7, 9),
     ),
     schedule=ScheduleCapability(
         service=8,
@@ -908,6 +918,8 @@ IJAI_V17 = ModelProfile(
         clean_room_mode=Prop(7, 25),
         clean_room_oper=Prop(7, 26),
         set_room_clean=Action(7, 3, in_piids=(24, 25, 26)),
+        get_preference=Action(7, 10),
+        set_preference=Action(7, 9),
     ),
     schedule=ScheduleCapability(
         service=8,

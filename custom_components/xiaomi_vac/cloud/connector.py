@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import hmac
 import json
 import logging
 import os
@@ -510,6 +511,49 @@ class XiaomiCloud:
         body = {"method": "action", "params": {"did": str(did), "siid": siid, "aiid": aiid, "in": list(in_params)}}
         return self._call(self._api_url(server) + f"/v2/home/rpc/{did}", {"data": json.dumps(body)})
 
+    def _plain_signed_nonce(self) -> tuple[str, str]:
+        """8 random bytes + 4 bytes of minutes-since-epoch, base64; and its
+        HMAC key (sha256 of ssecurity+nonce) — same nonce scheme as _call's
+        RC4 path (_signed_nonce), just returned for reuse without RC4."""
+        nonce = base64.b64encode(os.urandom(8) + int(time.time() / 60).to_bytes(4, "big")).decode()
+        return nonce, self._signed_nonce(nonce)
+
+    def _call_plain(self, path: str, server: str, body: dict) -> dict | None:
+        """Plain (non-RC4-encrypted) signed call for actions the RC4 path rejects."""
+        url = self._api_url(server) + path
+        nonce, signed_nonce = self._plain_signed_nonce()
+        data = json.dumps(body, separators=(",", ":"))
+        sign_str = "&".join([path, signed_nonce, nonce, "data=" + data])
+        signature = base64.b64encode(
+            hmac.new(
+                key=base64.b64decode(signed_nonce), msg=sign_str.encode(), digestmod=hashlib.sha256
+            ).digest()
+        ).decode()
+        headers = {
+            "User-Agent": "APP/com.xiaomi.mihome APPV/6.0.103 ios498 iPhone/14.4 CFNetwork/1220.1 Darwin/20.3.0",
+            "x-xiaomi-protocal-flag-cli": "PROTOCAL-HTTP2",
+            "Content-Type": "application/x-www-form-urlencoded",
+            "Cookie": (
+                f"userId={self.user_id};yetAnotherServiceToken={self.service_token};"
+                f"serviceToken={self.service_token};locale=en_GB;timezone=GMT+01:00;"
+                f"is_daylight=0;dst_offset=0;channel=MI_APP_STORE;deviceId={self._device_id}"
+            ),
+        }
+        post_data = {"_nonce": nonce, "data": data, "signature": signature}
+        r = self._s.post(url, headers=headers, data=post_data, timeout=10)
+        if r.status_code != 200:
+            return None
+        try:
+            return r.json()
+        except ValueError:
+            return None
+
+    def cloud_action_plain(self, server: str, did: str, siid: int, aiid: int, in_params: list):
+        """cloud_action, but via _call_plain."""
+        body = {"params": {"did": str(did), "siid": siid, "aiid": aiid, "in": list(in_params)}}
+        return self._call_plain("/miotspec/action", server, body)
+
+
     def cloud_get_prop(self, server: str, did: str, siid: int, piid: int):
         url = self._api_url(server) + "/miotspec/prop/get"
         body = {"params": [{"did": str(did), "siid": siid, "piid": piid}]}
@@ -533,6 +577,11 @@ class XiaomiCloud:
             return resp["result"]
         except (TypeError, KeyError):
             return None
+
+    def cloud_get_prop_plain(self, server: str, did: str, siid: int, piid: int):
+        """cloud_get_prop, but via _call_plain."""
+        body = {"params": [{"did": str(did), "siid": siid, "piid": piid}]}
+        return self._call_plain("/miotspec/prop/get", server, body)
 
     def map_url(self, server: str, did: str, map_name: str = "0",
                 endpoint: str = "get_interim_file_url_pro",

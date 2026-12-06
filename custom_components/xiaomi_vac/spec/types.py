@@ -91,6 +91,8 @@ class RoomCleanCapability:
     clean_room_mode: Prop | None = None
     clean_room_oper: Prop | None = None
     set_room_clean: Action | None = None
+    get_preference: Action | None = None
+    set_preference: Action | None = None
     # start-custom variant (dreame r2211o): the start-custom action carries
     # the task status on the work-mode prop and a per-segment JSON payload
     # ({"selects": [[room_id, repeat, fan, water, index], ...]}) on the

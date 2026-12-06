@@ -51,6 +51,56 @@ def _is_wifi_sn(value: str) -> bool:
     )
 
 
+# Packed room-preference string format used by sweep.set-preference-ii /
+# get-preference-ii (siid 7, aiid 9/10).
+_PREF_FIELDS = (
+    "prefer_type", "room_id", "clean_mode", "wind_power",
+    "water_level", "twice_clean", "carpet", "choose",
+)
+_PREF_DEFAULTS = {
+    "prefer_type": 1, "clean_mode": 0, "wind_power": 1,
+    "water_level": 2, "twice_clean": 1, "carpet": 1, "choose": 0,
+}
+
+
+def format_room_preference(pref: dict) -> str:
+    if "room_id" not in pref:
+        raise ValueError("room preference is missing required 'room_id'")
+    values = {**_PREF_DEFAULTS, "room_id": pref["room_id"], **pref}
+    return "_".join(str(values[field]) for field in _PREF_FIELDS)
+
+
+def parse_room_preferences(raw_out: str) -> list[dict]:
+    try:
+        packed = json.loads(raw_out)
+    except (TypeError, ValueError) as err:
+        raise ValueError(f"Unexpected preference payload: {raw_out!r}") from err
+    prefs = []
+    for entry in packed:
+        parts = entry.split("_")
+        if len(parts) < len(_PREF_FIELDS):
+            _LOGGER.debug("Skipping malformed room preference entry: %r", entry)
+            continue
+        prefs.append(dict(zip(_PREF_FIELDS, parts)))
+    return prefs
+
+
+def merge_room_preferences(current: list[dict], updates: list[dict]) -> list[dict]:
+    current_by_id = {str(p["room_id"]): p for p in current}
+    updates_by_id = {str(u["room_id"]): u for u in updates}
+    merged = []
+    for room_id, existing in current_by_id.items():
+        update = updates_by_id.get(room_id)
+        if update is not None:
+            merged.append({**existing, **update, "room_id": room_id, "choose": 1})
+        else:
+            merged.append({**existing, "choose": 0})
+    for room_id, update in updates_by_id.items():
+        if room_id not in current_by_id:
+            merged.append({**update, "room_id": room_id, "choose": 1})
+    return merged
+
+
 @dataclass
 class VacuumStatus:
     activity: str
@@ -71,8 +121,16 @@ class VacuumStatus:
     mop_life: int | None
     dust_bag_life: int | None
     detergent_life: int | None
-    clean_area: int | None
-    clean_time: int | None
+    main_brush_hours: int | None = None
+    side_brush_hours: int | None = None
+    filter_hours: int | None = None
+    mop_hours: int | None = None
+    cloth_state: int | None = None
+    clean_area: int | None = None
+    clean_time: int | None = None
+    last_clean_start: int | None = None
+    last_clean_area: int | None = None
+    last_clean_time: int | None = None
     base_station_mode: int | None = None
     base_station_status: str | None = None
     drying_time: int | None = None
@@ -176,6 +234,7 @@ class IjaiVacuumDevice:
         c = self.core
         cons = self.profile.consumables
         base = self.profile.base_station
+        history = self.profile.clean_history
         settings = self.profile.settings
         language_prop = getattr(settings, "language", None) if settings is not None else None
         voice = self.profile.voice
@@ -186,12 +245,25 @@ class IjaiVacuumDevice:
             if self.profile.profile_id == "ijai.v17"
             else None
         )
+        cloth_state = getattr(cons, "cloth_state", None) if cons is not None else None
+        main_brush_hours = getattr(cons, "main_brush_hours", None) if cons is not None else None
+        side_brush_hours = getattr(cons, "side_brush_hours", None) if cons is not None else None
+        filter_hours = getattr(cons, "hypa_hours", None) if cons is not None else None
+        mop_hours = getattr(cons, "mop_hours", None) if cons is not None else None
+        live_clean_time = getattr(history, "live_clean_time", None) if history is not None else None
+        live_clean_area = getattr(history, "live_clean_area", None) if history is not None else None
+        last_clean_start = getattr(history, "start_time", None) if history is not None else None
+        last_clean_area = getattr(history, "clean_area", None) if history is not None else None
+        last_clean_time = getattr(history, "use_time", None) if history is not None else None
         # Batch all non-None props in one get_properties call (chunked when
         # profile.max_properties is set — e.g. IJAI_CORE_LEGACY devices).
         poll = [p for p in (
             c.status, c.battery, c.fault, c.fan_speed, c.water_level,
             c.mode, c.sweep_type, c.repeat, c.alarm, c.volume,
-            *life_props.values(), door_state, language_prop, cur_voice_prop,
+            *life_props.values(), door_state, cloth_state,
+            main_brush_hours, side_brush_hours, filter_hours, mop_hours,
+            live_clean_time, live_clean_area, last_clean_start, last_clean_area, last_clean_time,
+            language_prop, cur_voice_prop,
             base.working_status if base is not None else None,
             base.drying_progress if base is not None else None,
             base.dry_left_time if base is not None else None,
@@ -238,8 +310,16 @@ class IjaiVacuumDevice:
             mop_life=_as_int(vals.get(life_props.get("mop_life"))),
             dust_bag_life=_as_int(vals.get(life_props.get("dust_bag_life"))),
             detergent_life=_as_int(vals.get(life_props.get("detergent_life"))),
-            clean_area=None,
-            clean_time=None,
+            main_brush_hours=_as_int(vals.get(main_brush_hours)),
+            side_brush_hours=_as_int(vals.get(side_brush_hours)),
+            filter_hours=_as_int(vals.get(filter_hours)),
+            mop_hours=_as_int(vals.get(mop_hours)),
+            cloth_state=_as_int(vals.get(cloth_state)),
+            clean_area=_as_int(vals.get(live_clean_area)),
+            clean_time=_as_int(vals.get(live_clean_time)),
+            last_clean_start=_as_int(vals.get(last_clean_start)),
+            last_clean_area=_as_int(vals.get(last_clean_area)),
+            last_clean_time=_as_int(vals.get(last_clean_time)),
             base_station_mode=_base_station_mode(vals.get(base.working_status)) if base else None,
             base_station_status=_base_station_status(vals.get(base.working_status)) if base else None,
             drying_time=_as_int(vals.get(base.drying_time)) if base else None,
@@ -396,6 +476,98 @@ class IjaiVacuumDevice:
             cap.clean_room_ids.piid: ",".join(str(r) for r in room_ids),
         }
         return cap.set_room_clean, [values[piid] for piid in cap.set_room_clean.in_piids]
+
+    def room_clean_pause_params(self) -> tuple[object, list] | None:
+        """Pause an already-running room-clean job (empty room-ids, oper=2)."""
+        cap = self.profile.room_clean
+        if not (
+            cap is not None
+            and cap.set_room_clean is not None
+            and cap.clean_room_ids is not None
+            and cap.clean_room_mode is not None
+            and cap.clean_room_oper is not None
+        ):
+            return None
+        values = {
+            cap.clean_room_mode.piid: 0,
+            cap.clean_room_oper.piid: 2,
+            cap.clean_room_ids.piid: "",
+        }
+        return cap.set_room_clean, [values[piid] for piid in cap.set_room_clean.in_piids]
+
+    def room_clean_resume_params(self) -> tuple[object, list] | None:
+        """Resume a paused room-clean job (empty room-ids, oper=1)."""
+        cap = self.profile.room_clean
+        if not (
+            cap is not None
+            and cap.set_room_clean is not None
+            and cap.clean_room_ids is not None
+            and cap.clean_room_mode is not None
+            and cap.clean_room_oper is not None
+        ):
+            return None
+        values = {
+            cap.clean_room_mode.piid: 0,
+            cap.clean_room_oper.piid: 1,
+            cap.clean_room_ids.piid: "",
+        }
+        return cap.set_room_clean, [values[piid] for piid in cap.set_room_clean.in_piids]
+
+    def get_current_map_id(self) -> int | None:
+        cap = self.profile.map
+        if not isinstance(cap, MapCapability) or cap.current_map_id is None:
+            return None
+        try:
+            val = self._dev.get_property_by(cap.current_map_id.siid, cap.current_map_id.piid)[0].get("value")
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.debug("current_map_id read failed: %s", err)
+            return None
+        return int(val) if val is not None else None
+
+    def get_room_preferences_params(self, map_id: int) -> tuple[object, list] | None:
+        cap = self.profile.room_clean
+        if cap is None or cap.get_preference is None:
+            return None
+        return cap.get_preference, [int(map_id)]
+
+    def set_room_preferences_params(self, preferences: list[dict], map_id: int) -> tuple[object, list] | None:
+        cap = self.profile.room_clean
+        if cap is None or cap.set_preference is None:
+            return None
+        packed = [format_room_preference(p) for p in preferences]
+        pref_json = json.dumps(packed, separators=(",", ":"))
+        return cap.set_preference, [pref_json, int(map_id)]
+
+    def get_room_preferences(self, map_id: int | None = None) -> list[dict]:
+        resolved_map_id = map_id if map_id is not None else self.get_current_map_id()
+        if resolved_map_id is None:
+            raise ValueError(f"{self.model}: could not determine the current map id")
+        params = self.get_room_preferences_params(resolved_map_id)
+        if params is None:
+            raise ValueError(f"{self.model} has no get-preference action")
+        action, action_params = params
+        result = self._action(action, action_params)
+        out = result.get("out") if isinstance(result, dict) else None
+        raw = out[0] if out else None
+        if raw is None:
+            raise ValueError(f"{self.model}: get-preference returned no data: {result!r}")
+        return parse_room_preferences(raw)
+
+    def set_room_preferences(self, preferences: list[dict], map_id: int | None = None) -> None:
+        resolved_map_id = map_id if map_id is not None else self.get_current_map_id()
+        if resolved_map_id is None:
+            raise ValueError(f"{self.model}: could not determine the current map id")
+        current = self.get_room_preferences(resolved_map_id)
+        active_rooms = [dict(p, choose=1) for p in preferences]
+        merged = merge_room_preferences(current, active_rooms)
+        params = self.set_room_preferences_params(merged, resolved_map_id)
+        if params is None:
+            raise ValueError(f"{self.model} has no set-preference action")
+        action, action_params = params
+        self._action(action, action_params)
+
+    def apply_room_preferences(self, preferences: list[dict], map_id: int | None = None) -> None:
+        self.set_room_preferences(preferences, map_id)
 
     def _point_zone(self):
         if self.profile.profile_id not in ("ijai.v17", "xiaomi.c101eu"):
@@ -569,6 +741,22 @@ class IjaiVacuumDevice:
         if uid is None:
             _LOGGER.debug("owner uid: siid 7/piid 45 value carried no ';<uid>' part")
         return uid
+
+    def get_map_encrypt_enabled(self) -> bool | None:
+        cap = self.profile.settings
+        prop = getattr(cap, "map_encrypt", None) if cap is not None else None
+        if prop is None:
+            return None
+        try:
+            val = self._dev.get_property_by(prop.siid, prop.piid)[0].get("value")
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.debug("map_encrypt: siid %s/piid %s read failed: %s", prop.siid, prop.piid, err)
+            return None
+        if isinstance(val, bool):
+            return val
+        if isinstance(val, (int, float)):
+            return bool(int(val))
+        return None
 
     def get_wifi_sn(self, user_id: str | None = None) -> str | None:
         """Serial used to seed the map AES key (siid 1, piid 5 on 2022+ models)."""

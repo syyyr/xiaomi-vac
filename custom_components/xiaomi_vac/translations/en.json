@@ -274,6 +274,9 @@
       },
       "fault": {
         "name": "Fault code"
+      },
+      "rooms_selected": {
+        "name": "Rooms selected"
       }
     },
     "select": {

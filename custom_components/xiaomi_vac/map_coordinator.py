@@ -734,6 +734,47 @@ class XiaomiMapCoordinator(DataUpdateCoordinator[MapResult]):
         self._stamp_live_vacuum(served)
         return served
 
+    async def _apply_chosen_rooms(self, result: MapResult, map_id: int | None) -> None:
+        try:
+            from .vacuum import _cloud_get_room_preferences, _has_cloud_session
+            data = self.entry.data
+            if map_id is not None and _has_cloud_session(data):
+                prefs = await self.hass.async_add_executor_job(
+                    _cloud_get_room_preferences, data, self._device, map_id
+                )
+            else:
+                prefs = await self.hass.async_add_executor_job(
+                    self._device.get_room_preferences, map_id
+                )
+            chosen_ids = {int(p["room_id"]) for p in prefs if str(p.get("choose")) == "1"}
+            settings_by_id = {
+                int(p["room_id"]): {
+                    "clean_mode": int(p["clean_mode"]),
+                    "wind_power": int(p["wind_power"]),
+                    "water_level": int(p["water_level"]),
+                }
+                for p in prefs
+                if all(k in p for k in ("room_id", "clean_mode", "wind_power", "water_level"))
+            }
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.debug("Couldn't refresh chosen-rooms state for the card: %s", err)
+            return
+
+        def _tag(room: dict) -> dict:
+            rid = room.get("id")
+            tagged = dict(room)
+            tagged["chosen"] = rid in chosen_ids
+            if rid in settings_by_id:
+                tagged["settings"] = settings_by_id[rid]
+            return tagged
+
+        if isinstance(result.vector, dict) and result.vector.get("rooms"):
+            result.vector = {**result.vector, "rooms": [_tag(r) for r in result.vector["rooms"]]}
+        result.maps = [
+            {**m, "rooms": [_tag(r) for r in m["rooms"]]} if m.get("rooms") else m
+            for m in (result.maps or [])
+        ]
+
     async def _async_update_data(self) -> MapResult:
         self._tune_interval()
         if self._is_active():
@@ -877,6 +918,7 @@ class XiaomiMapCoordinator(DataUpdateCoordinator[MapResult]):
                 len(cache.all()),
             )
             self._last_fetch_monotonic = time.monotonic()
+            await self._apply_chosen_rooms(result, active_id)
             return result
         except (UpdateFailed, ConfigEntryAuthFailed):
             raise

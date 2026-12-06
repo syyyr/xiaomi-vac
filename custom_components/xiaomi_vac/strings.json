@@ -274,6 +274,9 @@
       },
       "last_completed_clean_end": {
         "name": "Last completed clean finished"
+      },
+      "rooms_selected": {
+        "name": "Rooms selected"
       }
     },
     "select": {

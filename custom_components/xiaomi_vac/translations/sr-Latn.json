@@ -199,6 +199,9 @@
       },
       "last_completed_clean_end": {
         "name": "Kraj poslednjeg završenog čišćenja"
+      },
+      "rooms_selected": {
+        "name": "Izabrane sobe"
       }
     },
     "select": {

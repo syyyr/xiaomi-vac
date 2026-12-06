@@ -191,6 +191,8 @@ class CleanHistoryCapability:
     clean_way: Prop | None = None
     current_map: Prop | None = None
     task_status: Prop | None = None
+    live_clean_time: Prop | None = None
+    live_clean_area: Prop | None = None
 
 
 @dataclass(frozen=True)

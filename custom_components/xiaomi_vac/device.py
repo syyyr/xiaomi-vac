@@ -187,9 +187,23 @@ class IjaiVacuumDevice:
                 miio_props, property_getter="get_properties", max_properties=batch_size
             )
         except Exception as ex:  # noqa: BLE001
-            raise DeviceCommunicationError(
-                f"Property batch read failed ({len(props)} props): {ex}"
-            ) from ex
+            if len(props) <= 1:
+                raise DeviceCommunicationError(
+                    f"Property batch read failed ({len(props)} props): {ex}"
+                ) from ex
+            _LOGGER.debug("Batch read failed for %d props, retrying individually: %s", len(props), ex)
+            raw = []
+            for prop in props:
+                try:
+                    raw.extend(
+                        self._dev.get_properties(
+                            [{"did": f"{prop.siid}-{prop.piid}", "siid": prop.siid, "piid": prop.piid}],
+                            property_getter="get_properties",
+                            max_properties=1,
+                        )
+                    )
+                except Exception as err:  # noqa: BLE001
+                    _LOGGER.debug("Property %s/%s read failed: %s", prop.siid, prop.piid, err)
         value_map: dict[tuple[int, int], object] = {
             (r["siid"], r["piid"]): r.get("value")
             for r in raw

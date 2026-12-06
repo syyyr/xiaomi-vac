@@ -72,6 +72,11 @@ _ALL_SENSORS: tuple[XiaomiSensorDescription, ...] = (
         supported_fn=lambda p: p.voice is not None and getattr(p.voice, "cur_voice", None) is not None,
     ),
     XiaomiSensorDescription(
+        key="fault", translation_key="fault", icon="mdi:alert-circle-outline",
+        entity_category=EntityCategory.DIAGNOSTIC, value_fn=lambda s: s.fault,
+        supported_fn=lambda p: p.core is not None and p.core.fault is not None,
+    ),
+    XiaomiSensorDescription(
         key="door_state", translation_key="door_state", icon="mdi:cube-outline",
         device_class=SensorDeviceClass.ENUM,
         options=["none", "dust_box", "water_box", "two_in_one"],

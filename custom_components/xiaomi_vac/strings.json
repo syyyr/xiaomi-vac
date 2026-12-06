@@ -262,6 +262,9 @@
       },
       "voice_pack": {
         "name": "Voice pack"
+      },
+      "fault": {
+        "name": "Fault code"
       }
     },
     "select": {

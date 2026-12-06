@@ -30,6 +30,25 @@ const ROOM_TINTS = [
 const HTML_ESCAPES = {
   "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
 };
+const MODE_OPTIONS = [
+  { value: 0, label: "Sweep" },
+  { value: 1, label: "Sweep + Mop" },
+  { value: 2, label: "Mop" },
+  { value: 3, label: "Sweep then Mop" },
+];
+const POWER_OPTIONS = [
+  { value: 0, label: "Silent" },
+  { value: 1, label: "Basic" },
+  { value: 2, label: "Strong" },
+  { value: 3, label: "Full Speed" },
+];
+const WATER_OPTIONS = [
+  { value: 0, label: "0" },
+  { value: 1, label: "1" },
+  { value: 2, label: "2" },
+  { value: 3, label: "3" },
+];
+const ROOM_SETTING_DEFAULTS = { clean_mode: 0, wind_power: 1, water_level: 2 };
 const cap = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : "");
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => HTML_ESCAPES[c]);
 const roomIndexById = (rooms) => Object.fromEntries((rooms || []).map((r, i) => [r.id, i]));
@@ -171,6 +190,8 @@ class XiaomiVacCard extends HTMLElement {
   setConfig(config) {
     this._config = config || {};
     this._sel = new Set();        // selected room ids
+    this._roomSettings = {};
+    this._roomPopupId = null;
     this._pendSel = {};           // optimistic select values, keyed by entity_id
     this._pendSelT = {};
     this._mapsData = [];          // list of map vectors from the endpoint
@@ -302,7 +323,7 @@ class XiaomiVacCard extends HTMLElement {
     return st && _ACTIVE_STATES.has(st.state) ? 3000 : 8000;
   }
   _st(eid) { return this._hass && this._hass.states[eid]; }
-  _svc(d, s, data = {}) { this._hass.callService(d, s, data); }
+  _svc(d, s, data = {}) { return this._hass.callService(d, s, data); }
   _enabled(name) { return this._config[name] !== false; }
   _mapOffset() { return this._enabled("show_vacuum_page") ? 1 : 0; }
   // Settles a possibly-cloned carousel position (0 or N+1, the loop clones)
@@ -463,6 +484,34 @@ class XiaomiVacCard extends HTMLElement {
           box-shadow:0 6px 18px rgba(0,0,0,.25);opacity:0;transition:opacity .18s,transform .18s;
           pointer-events:none;white-space:nowrap;cursor:pointer;border:0}
         .roomtag.show{opacity:1;transform:translateX(-50%) translateY(-5px);pointer-events:auto}
+        .sheet-backdrop{position:absolute;inset:0;z-index:8;background:rgba(0,0,0,.45);
+          opacity:0;pointer-events:none;transition:opacity .18s;border-radius:var(--ha-card-border-radius,20px)}
+        .sheet-backdrop.show{opacity:1;pointer-events:auto}
+        .room-sheet{position:absolute;left:0;right:0;bottom:0;z-index:9;
+          background:color-mix(in srgb,var(--xv-card) 92%,transparent);
+          backdrop-filter:blur(22px) saturate(180%);-webkit-backdrop-filter:blur(22px) saturate(180%);
+          border-top:.5px solid color-mix(in srgb,var(--xv-ink) 10%,transparent);
+          border-radius:20px 20px var(--ha-card-border-radius,20px) var(--ha-card-border-radius,20px);
+          padding:18px 18px 20px;transform:translateY(100%);transition:transform .22s ease;
+          box-shadow:0 -8px 30px rgba(0,0,0,.18)}
+        .room-sheet.show{transform:translateY(0)}
+        .sheet-title{font-size:16px;font-weight:700;color:var(--xv-ink);margin-bottom:14px}
+        .sheet-group{margin-bottom:14px}
+        .sheet-label{font-size:12px;font-weight:600;color:var(--xv-muted);
+          text-transform:uppercase;letter-spacing:.04em;margin-bottom:8px}
+        .sheet-opts{display:flex;gap:6px;flex-wrap:wrap}
+        .sheet-opt{flex:1 1 0;min-width:64px;padding:9px 6px;border-radius:10px;border:0;
+          background:color-mix(in srgb,var(--xv-ink) 7%,transparent);color:var(--xv-ink);
+          font-size:12px;font-weight:600;cursor:pointer;transition:background .15s,color .15s}
+        .sheet-opt:hover{background:color-mix(in srgb,var(--xv-ink) 13%,transparent)}
+        .sheet-opt.on{background:var(--xv-accent);color:#fff}
+        .sheet-actions{display:flex;gap:8px;margin-top:6px}
+        .sheet-actions button{flex:1;height:44px;border-radius:12px;border:0;cursor:pointer;
+          font-size:14px;font-weight:700}
+        .sheet-confirm{background:var(--xv-accent);color:#fff}
+        .sheet-remove{background:color-mix(in srgb,var(--xv-ink) 7%,transparent);
+          color:#e05252;display:none}
+        .sheet-remove.show{display:block}
         /* consumable-status panel: a collapsible sheet above the tray, toggled by
            the .act-consumables button — same frosted-glass treatment as .tray */
         .consum-panel{position:absolute;left:14px;right:14px;bottom:74px;z-index:8;
@@ -515,6 +564,26 @@ class XiaomiVacCard extends HTMLElement {
       <div class="toast"></div>
       <button class="roomtag"></button>
       <button class="zonetag"></button>
+      <div class="sheet-backdrop"></div>
+      <div class="room-sheet">
+        <div class="sheet-title"></div>
+        <div class="sheet-group" data-field="clean_mode">
+          <div class="sheet-label">Mode</div>
+          <div class="sheet-opts"></div>
+        </div>
+        <div class="sheet-group" data-field="wind_power">
+          <div class="sheet-label">Suction</div>
+          <div class="sheet-opts"></div>
+        </div>
+        <div class="sheet-group" data-field="water_level">
+          <div class="sheet-label">Water</div>
+          <div class="sheet-opts"></div>
+        </div>
+        <div class="sheet-actions">
+          <button class="sheet-remove">Remove</button>
+          <button class="sheet-confirm">Add to clean</button>
+        </div>
+      </div>
       <div class="consum-panel"></div>
       <div class="tray">
         <button class="b act-start" title="Start / pause" aria-label="Start or pause"><ha-icon icon="${MDI.play}"></ha-icon></button>
@@ -551,6 +620,9 @@ class XiaomiVacCard extends HTMLElement {
       q(".consum-panel").classList.toggle("show");
       q(".act-consumables").classList.toggle("on", q(".consum-panel").classList.contains("show"));
     };
+    q(".sheet-backdrop").onclick = () => this._closeRoomSheet();
+    q(".sheet-confirm").onclick = () => this._confirmRoomSheet();
+    q(".sheet-remove").onclick = () => this._removeRoomSheet();
 
     this._setupSwipe();
     this._buildPages();
@@ -619,15 +691,18 @@ class XiaomiVacCard extends HTMLElement {
   }
   _wirePage() {
     this._root.querySelectorAll(".rm").forEach((r) => {
-      const toggle = () => {
-        if (this._blockClick || this._zoneMode || !this._enabled("allow_room_cleaning")) return;
-        const id = Number(r.dataset.id);
-        this._sel.has(id) ? this._sel.delete(id) : this._sel.add(id);
-        this._syncRooms();
+      const open = () => {
+        if (this._blockClick || this._zoneMode || !this._enabled("allow_room_cleaning")) {
+          return;
+        }
+        this._openRoomSheet(Number(r.dataset.id));
       };
-      r.onclick = toggle;
+      r.onclick = open;
       r.onkeydown = (e) => {
-        if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); }
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          open();
+        }
       };
       r.addEventListener("pointerdown", () => { this._roomTouchDown = true; });
       const release = () => {
@@ -674,7 +749,7 @@ class XiaomiVacCard extends HTMLElement {
     else if (this._pos >= n + 1) { track.classList.remove("anim"); this._pos = 1; track.style.transform = `translateX(${-this._pos * this._w}px)`; }
     else track.classList.remove("anim");
     this._real = ((this._pos - 1) % n + n) % n;
-    this._sel.clear(); this._syncRooms(); this._renderDots();
+    this._sel.clear(); this._roomSettings = {}; this._closeRoomSheet(); this._syncRooms(); this._renderDots();
     this._syncZoneBtn();
     this._syncZoomBtn();
     // a map refresh that arrived mid-gesture was deferred — apply it now
@@ -807,7 +882,7 @@ class XiaomiVacCard extends HTMLElement {
         else if (v >= 60 && v <= 109) lab = v - 50;  // selected-room cell value
         if (lab == null) continue;
         const t = ROOM_TINTS[(idIndex[lab] ?? 0) % ROOM_TINTS.length];
-        const [r, gg, bb, a] = parseRGBA(this._sel.has(lab) ? t[1] : t[0]);
+        const [r, gg, bb, a] = parseRGBA(this._isSelected(m, lab) ? t[1] : t[0]);
         // grid row increases north (up); image row 0 is the top, so flip
         const o = ((H - 1 - row) * W + col) * 4;
         d[o] = r; d[o + 1] = gg; d[o + 2] = bb; d[o + 3] = Math.round(a * 255);
@@ -862,9 +937,10 @@ class XiaomiVacCard extends HTMLElement {
     polys.forEach((p) => {
       const t = ROOM_TINTS[(idIndex[p.id] ?? 0) % ROOM_TINTS.length];
       const nm = (rooms[idIndex[p.id]] && rooms[idIndex[p.id]].name) || `Room ${p.id}`;
+      const selected = this._isSelected(m, p.id);
       // raster present → transparent hit target; no raster → solid vector fill
-      const fill = raster ? "transparent" : t[0];
-      s += `<path class="rm" data-id="${p.id}" role="button" tabindex="0" aria-pressed="false" aria-label="Clean ${esc(nm)}" d="${dpath(p.rings)}" fill="${fill}" stroke="none"/>`;
+      const fill = raster ? "transparent" : (selected ? t[1] : t[0]);
+      s += `<path class="rm" data-id="${p.id}" role="button" tabindex="0" aria-pressed="${selected ? "true" : "false"}" aria-label="Clean ${esc(nm)}" d="${dpath(p.rings)}" fill="${fill}" stroke="none"/>`;
     });
     // virtual walls — a user-drawn no-cross line, not real geometry, so render it
     // as a faint dashed hint rather than a solid bar that fights the rooms.
@@ -950,7 +1026,9 @@ class XiaomiVacCard extends HTMLElement {
     this._toastT = setTimeout(() => t.classList.remove("show"), 1300);
   }
   _cleanSelected() {
-    if (!this._sel.size || !this._enabled("allow_room_cleaning")) return;
+    if (!this._sel.size || !this._enabled("allow_room_cleaning")) {
+      return;
+    }
     // `_sel` holds display/card ids (what the pixel grid and room colouring
     // use) — the device's own room-clean action wants its OWN id for that
     // room, which for viomi can differ from the display id (see map.py's
@@ -958,12 +1036,28 @@ class XiaomiVacCard extends HTMLElement {
     // so selection/highlighting code elsewhere never has to care.
     const m = this._maps()[this._real - this._mapOffset()];
     const idIndex = roomIndexById((m && m.rooms) || []);
-    const segments = [...this._sel].map((id) => {
+    const active_rooms = [...this._sel].map((id) => {
       const r = (m && m.rooms || [])[idIndex[id]];
-      return r && r.native_id != null ? r.native_id : id;
+      return {
+        room_id: r && r.native_id != null ? r.native_id : id,
+        ...(this._roomSettings[id] || (r && r.settings) || ROOM_SETTING_DEFAULTS),
+      };
     });
-    this._svc("xiaomi_vac", "clean_segment", { entity_id: this._config.vacuum, segments });
-    this._sel.clear(); this._syncRooms();
+    const segments = active_rooms.map((r) => r.room_id);
+    (async () => {
+      try {
+        await this._svc("xiaomi_vac", "apply_room_preferences", {
+          entity_id: this._config.vacuum, active_rooms,
+        });
+      } catch (e) {
+        console.error("[xiaomi-vac-card] apply_room_preferences failed, NOT starting a clean:", e);
+        this._toast("Couldn't set room preferences");
+        return;
+      }
+      await new Promise((res) => setTimeout(res, 1000));
+      this._svc("xiaomi_vac", "clean_segment", { entity_id: this._config.vacuum, segments });
+    })();
+    this._sel.clear(); this._roomSettings = {}; this._syncRooms();
   }
 
   _syncZoneBtn() {
@@ -1325,17 +1419,92 @@ class XiaomiVacCard extends HTMLElement {
     wrap.innerHTML = "";
     this._anim = L.loadAnimation({ container: wrap, renderer: "svg", loop: true, autoplay: true, animationData: data });
   }
+  _roomData(m, id) { return m && (m.rooms || []).find((r) => r.id === id); }
+  _isChosen(m, id) { const r = this._roomData(m, id); return !!(r && r.chosen); }
+  _isSelected(m, id) { return this._sel.has(id) || this._isChosen(m, id); }
+  _roomName(id) {
+    const m = this._maps()[this._real - this._mapOffset()];
+    const r = this._roomData(m, id);
+    return (r && r.name) || `Room ${id}`;
+  }
   _syncRooms() {
     // Selection is shown by repainting the fill raster (selected rooms in their
     // saturated tint); the .rm paths stay transparent hit targets.
+    const m = this._maps()[this._real - this._mapOffset()];
     this._root.querySelectorAll(".rm").forEach((r) => {
-      r.setAttribute("aria-pressed", this._sel.has(Number(r.dataset.id)) ? "true" : "false");
+      r.setAttribute("aria-pressed", this._isSelected(m, Number(r.dataset.id)) ? "true" : "false");
     });
     this._refreshFill();
     const tag = this._root.querySelector(".roomtag");
     const n = this._sel.size;
     if (n) { tag.textContent = `Clean ${n} room${n > 1 ? "s" : ""}`; tag.classList.add("show"); }
     else tag.classList.remove("show");
+  }
+
+  _openRoomSheet(id) {
+    this._roomPopupId = id;
+    const m = this._maps()[this._real - this._mapOffset()];
+    const roomData = this._roomData(m, id);
+    const current = this._roomSettings[id] || (roomData && roomData.settings) || { ...ROOM_SETTING_DEFAULTS };
+    this._sheetPending = { ...current };
+    const q = (s) => this._root.querySelector(s);
+    q(".sheet-title").textContent = this._roomName(id);
+    q(".sheet-remove").classList.toggle("show", this._isSelected(m, id));
+    const groups = [
+      ["clean_mode", MODE_OPTIONS], ["wind_power", POWER_OPTIONS], ["water_level", WATER_OPTIONS],
+    ];
+    groups.forEach(([field, opts]) => {
+      const wrap = this._root.querySelector(`.sheet-group[data-field="${field}"] .sheet-opts`);
+      wrap.innerHTML = opts.map((o) =>
+        `<button type="button" class="sheet-opt${this._sheetPending[field] === o.value ? " on" : ""}" data-value="${o.value}">${esc(o.label)}</button>`
+      ).join("");
+      wrap.querySelectorAll(".sheet-opt").forEach((btn) => {
+        btn.onclick = () => {
+          this._sheetPending[field] = Number(btn.dataset.value);
+          wrap.querySelectorAll(".sheet-opt").forEach((b) => b.classList.toggle("on", b === btn));
+        };
+      });
+    });
+    q(".sheet-backdrop").classList.add("show");
+    q(".room-sheet").classList.add("show");
+  }
+  _closeRoomSheet() {
+    this._roomPopupId = null;
+    const q = (s) => this._root.querySelector(s);
+    q(".sheet-backdrop").classList.remove("show");
+    q(".room-sheet").classList.remove("show");
+  }
+  _confirmRoomSheet() {
+    if (this._roomPopupId == null) {
+      return;
+    }
+    this._roomSettings[this._roomPopupId] = { ...this._sheetPending };
+    this._sel.add(this._roomPopupId);
+    this._closeRoomSheet();
+    this._syncRooms();
+  }
+  _removeRoomSheet() {
+    if (this._roomPopupId == null) {
+      return;
+    }
+    const id = this._roomPopupId;
+    const m = this._maps()[this._real - this._mapOffset()];
+    const wasChosen = this._isChosen(m, id);
+    this._sel.delete(id);
+    delete this._roomSettings[id];
+    if (wasChosen) {
+      const remaining = (m.rooms || [])
+        .filter((r) => r.chosen && r.id !== id)
+        .map((r) => ({ room_id: r.native_id != null ? r.native_id : r.id }));
+      this._svc("xiaomi_vac", "apply_room_preferences", {
+        entity_id: this._config.vacuum, active_rooms: remaining,
+      }).catch((e) => {
+        console.error("[xiaomi-vac-card] failed to remove room from the active clean:", e);
+        this._toast("Couldn't set room preferences");
+      });
+    }
+    this._closeRoomSheet();
+    this._syncRooms();
   }
   // Optimistic feedback: a tap shows the intended state immediately, then the
   // real device state (after the MIoT round-trip + refresh) takes back over.
